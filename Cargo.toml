@@ -3,7 +3,7 @@ name = "honey-badger"
 description = "A key/value database server that speaks RESP3, built on badger-rs"
 version = "0.0.0"  # the released version comes from HB_VERSION, see src/lib.rs
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/honey-badger-io/honey-badger-rs"
 publish = false
@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 # To build against a local checkout instead, see "Local badger-rs" in README.md.
 badger = { git = "https://github.com/honey-badger-io/badger-rs", rev = "58e1912449889b309ed4c1e3acc9596ef1ff48fa" }
-jiff = "1.1"
+jiff = "1.1.1"  # older versions can deadlock when a logger asks for the time
 log = { version = "0.4", features = ["std"] }
 
 [dev-dependencies]

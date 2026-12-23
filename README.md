@@ -24,4 +24,4 @@ The build uses a fixed revision of badger-rs from GitHub. To use a local checkou
 badger = { path = "/path/to/badger-rust/crates/badger" }
 ```
 
-The override changes `Cargo.lock`; do not commit that change.
+The next build then changes `Cargo.lock`; do not commit that change (CI would reject it).

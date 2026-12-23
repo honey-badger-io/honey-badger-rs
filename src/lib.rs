@@ -1,7 +1,8 @@
 //! Honey Badger: a key/value database server that speaks RESP3. A Rust port of
 //! <https://github.com/honey-badger-io/honey-badger>. See `PLAN.md`.
 
-// badger-rs has no directory lock elsewhere, so two servers could corrupt the same data.
+// Only these are tested. On Windows badger-rs also has no directory lock, so two
+// servers could corrupt the same data.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 compile_error!("honey-badger supports only Linux and macOS");
 

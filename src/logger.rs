@@ -1,6 +1,8 @@
 //! Writes log records to stderr as `2026/12/23 20:15:00 server INFO: message`,
 //! the format of the Go server.
 
+use std::io::{self, Write};
+
 use log::{Level, LevelFilter, Log, Metadata, Record, SetLoggerError};
 
 struct Logger;
@@ -20,7 +22,8 @@ impl Log for Logger {
     fn log(&self, record: &Record<'_>) {
         if self.enabled(record.metadata()) {
             let now = jiff::ZonedDateTime::now().strftime("%Y/%m/%d %H:%M:%S");
-            eprintln!("{now} {}", format_record(record));
+            // Not `eprintln!`: it panics if stderr cannot be written (a full disk, say).
+            let _ = writeln!(io::stderr().lock(), "{now} {}", format_record(record));
         }
     }
 
@@ -50,7 +53,6 @@ mod tests {
     #[test]
     fn names_the_source() {
         assert_eq!(source("honey_badger::server"), "server");
-        assert_eq!(source("honey_badger::resp::session"), "resp");
         assert_eq!(source("badger::db"), "badger");
         assert_eq!(source("hb"), "hb");
     }

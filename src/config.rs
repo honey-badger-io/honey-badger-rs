@@ -146,7 +146,9 @@ mod tests {
             .expect("an existing directory is fine");
 
         let mode = config.data_dir.metadata().unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o750);
+        // The umask may remove more, but never the owner's access.
+        assert_eq!(mode & 0o700, 0o700, "{mode:o}");
+        assert_eq!(mode & 0o027, 0, "{mode:o}");
         std::fs::create_dir(config.data_dir.join("db0")).unwrap();
     }
 }

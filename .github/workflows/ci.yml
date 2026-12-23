@@ -21,6 +21,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # rustup picks up rust-toolchain.toml automatically.
-      - run: make check
+      - run: make check cargoflags=--locked
