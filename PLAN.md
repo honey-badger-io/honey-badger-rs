@@ -90,7 +90,7 @@ Each phase ends with `cargo fmt --check`, `clippy -D warnings` and all tests pas
    (ignoring `HELLO` field order and `id`), and each server opens a directory written by the other.
    *Done when* the only differences are the fixes listed above.
 6. **Performance.** `redis-benchmark` against both servers, then fix what it shows (see Risks).
-7. **Release.** README, CLAUDE.md, Dockerfile, CI and release workflows.
+7. **Release.** README, CLAUDE.md, Dockerfile and release workflow. (CI runs `make check` since phase 1.)
 
 ## Risks
 
