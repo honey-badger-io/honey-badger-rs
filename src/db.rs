@@ -1,7 +1,9 @@
 //! The numbered databases that `SELECT` chooses from, stored with badger-rs.
 
 use std::collections::BTreeMap;
+use std::fs::DirBuilder;
 use std::io;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -42,7 +44,7 @@ impl Database {
     }
 
     /// Stores `value`, replacing any earlier value and TTL. Expiry has a
-    /// resolution of one second.
+    /// resolution of one second; a zero TTL expires at once.
     pub fn set(
         &self,
         key: impl Into<Vec<u8>>,
@@ -130,7 +132,12 @@ impl Databases {
         }
 
         let options = match &self.shared.data_dir {
-            Some(dir) => Options::new(dir.join(name(index))),
+            Some(dir) => {
+                let dir = dir.join(name(index));
+                // As Go Badger does. badger-rs would let other users read the data.
+                DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+                Options::new(dir)
+            }
             None => Options::new("").with_in_memory(true),
         };
         let db = Arc::new(Database {
@@ -145,7 +152,9 @@ impl Databases {
     /// only when its last user drops it.
     pub fn close(&self) {
         self.shared.closing.store(true, Ordering::SeqCst);
-        if let Some(gc) = lock(&self.gc).take() {
+        // Held to the end, so a second caller also returns only once all is closed.
+        let mut gc = lock(&self.gc);
+        if let Some(gc) = gc.take() {
             gc.stop();
         }
 
@@ -221,4 +230,28 @@ fn name(index: usize) -> String {
 /// leaves the data half changed, and one panic must not disable every session.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_ends_the_gc_thread() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dbs = Databases::new(&Config {
+            data_dir: tmp.path().into(),
+            in_memory: false,
+            gc_period: Duration::from_millis(1),
+            ..Config::default()
+        })
+        .unwrap();
+        dbs.open(0).unwrap();
+        // The thread holds the other reference for as long as it lives.
+        assert_eq!(Arc::strong_count(&dbs.shared), 2);
+
+        dbs.close();
+
+        assert_eq!(Arc::strong_count(&dbs.shared), 1);
+    }
 }

@@ -1,5 +1,8 @@
 //! Tests storage through the public API.
 
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,14 +25,13 @@ fn on_disk(data_dir: &Path) -> Databases {
     .unwrap()
 }
 
-/// Waits until `key` is gone, and returns how long that took.
-fn wait_for_expiry(db: &Database, key: &[u8]) -> Duration {
+/// Waits until `key` is gone.
+fn wait_for_expiry(db: &Database, key: &[u8]) {
     let start = Instant::now();
     while db.get(key).unwrap().is_some() {
         assert!(start.elapsed() < Duration::from_secs(20), "never expired");
         thread::sleep(Duration::from_millis(20));
     }
-    start.elapsed()
 }
 
 #[test]
@@ -135,6 +137,8 @@ fn keys_expire() {
     let dbs = in_memory();
     let db = dbs.open(0).unwrap();
 
+    // Before setting it, so a slow machine only makes the time longer.
+    let start = Instant::now();
     db.set("key", "value", Some(Duration::from_secs(3)))
         .unwrap();
     db.set("kept", "value", Some(Duration::from_secs(3)))
@@ -143,7 +147,8 @@ fn keys_expire() {
     db.set("kept", "value", None).unwrap();
 
     // Up to a second early, as expiry times are whole seconds.
-    let elapsed = wait_for_expiry(&db, b"key");
+    wait_for_expiry(&db, b"key");
+    let elapsed = start.elapsed();
     assert!(elapsed > Duration::from_millis(1500), "{elapsed:?}");
     assert!(!db.delete(b"key").unwrap(), "an expired key is missing");
     assert!(db.get(b"kept").unwrap().is_some());
@@ -267,4 +272,66 @@ fn a_database_in_use_closes_with_its_last_user() {
     // Opening needs the directory lock, so the first one must be closed.
     let db = on_disk(tmp.path()).open(0).unwrap();
     assert_eq!(db.get(b"key").unwrap().unwrap(), b"value");
+}
+
+#[test]
+fn only_the_owner_can_enter_database_directories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dbs = on_disk(tmp.path());
+
+    dbs.open(0).unwrap();
+
+    let mode = tmp.path().join("db0").metadata().unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o700);
+}
+
+fn value_log_files(db_dir: &Path) -> BTreeSet<OsString> {
+    db_dir
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| Path::new(name).extension().is_some_and(|e| e == "vlog"))
+        .collect()
+}
+
+#[test]
+fn gc_reclaims_space_without_losing_data() {
+    const ROUNDS: u8 = 8;
+    let tmp = tempfile::tempdir().unwrap();
+    let db_dir = tmp.path().join("db0");
+
+    // Values this large go to the value log, and every open starts a new file of
+    // it. Keys 0 to 3 are overwritten each round; 4 and 5 stay in the first file.
+    for round in 0..ROUNDS {
+        let dbs = on_disk(tmp.path());
+        let db = dbs.open(0).unwrap();
+        for key in 0..if round == 0 { 6 } else { 4 } {
+            db.set([key], vec![round; (1 << 20) + 1], None).unwrap();
+        }
+    }
+    let before = value_log_files(&db_dir);
+
+    let dbs = Databases::new(&Config {
+        data_dir: tmp.path().into(),
+        in_memory: false,
+        gc_period: Duration::from_millis(20),
+        ..Config::default()
+    })
+    .unwrap();
+    let db = dbs.open(0).unwrap();
+    let check_data = || {
+        for key in 0..6 {
+            let value = db.get(&[key]).unwrap().expect("a key was lost");
+            assert_eq!(value.len(), (1 << 20) + 1);
+            assert_eq!(value[0], if key < 4 { ROUNDS - 1 } else { 0 });
+        }
+    };
+
+    // Reads while GC moves values.
+    let start = Instant::now();
+    while value_log_files(&db_dir).is_superset(&before) {
+        assert!(start.elapsed() < Duration::from_secs(30), "nothing freed");
+        check_data();
+    }
+    check_data();
 }
