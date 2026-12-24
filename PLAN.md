@@ -3,7 +3,7 @@
 Port of [honey-badger](https://github.com/honey-badger-io/honey-badger) at commit `ead9c04`
 (about 1,440 lines of Go, plus 580 of tests) to Rust, on top of [badger-rs](https://github.com/honey-badger-io/badger-rs).
 
-**Status:** phase 1 done; phase 2 (storage) is next.
+**Status:** phases 1 and 2 done; phase 3 (protocol) is next.
 
 **Goal:** a drop-in replacement for the Go `hb` binary. Same environment variables, same port, same
 RESP replies, and the same data directory: a `data/db0` written by the Go server opens as is.

@@ -7,6 +7,7 @@
 compile_error!("honey-badger supports only Linux and macOS");
 
 pub mod config;
+pub mod db;
 pub mod logger;
 
 /// The server version: `HB_VERSION` at build time, or `0.0.0`.
